@@ -1,0 +1,92 @@
+{
+  "Comment": "Phase 1: Multi-Drug Extraction Support",
+  "StartAt": "ExtractAndClean",
+  "States": {
+    
+    "ExtractAndClean": {
+      "Type": "Task",
+      "Resource": "${CleanerFunctionArn}",
+      "Parameters": {
+        "detail.$": "$.detail"
+      },
+      "ResultPath": "$.clean_result",
+      "Next": "ValidateContent",
+      "Catch": [ { "ErrorEquals": ["States.ALL"], "Next": "ErrorNotification" } ]
+    },
+
+    "ValidateContent": {
+      "Type": "Task",
+      "Resource": "${ValidationFunctionArn}",
+      "InputPath": "$.clean_result",
+      "ResultPath": "$.validation_result", 
+      "Next": "IsPrescriptionValid"
+    },
+
+    "IsPrescriptionValid": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.validation_result.is_valid",
+          "BooleanEquals": true,
+          "Next": "ExtractData"
+        }
+      ],
+      "Default": "RejectInvalidDoc"
+    },
+
+    "ExtractData": {
+      "Type": "Task",
+      "Resource": "${AIAnalysisFunctionArn}",
+      "Parameters": {
+        "clean_data.$": "$.clean_result.clean_data",
+        "s3_key.$": "$.clean_result.s3_key"
+      },
+      "ResultPath": "$.analysis_result",
+      "Next": "ProcessPrescriptions"
+    },
+
+    "ProcessPrescriptions": {
+      "Type": "Map",
+      "ItemsPath": "$.analysis_result.prescriptions",
+      "ItemProcessor": {
+        "ProcessorConfig": {
+          "Mode": "INLINE"
+        },
+        "StartAt": "SaveToDynamoDB",
+        "States": {
+          "SaveToDynamoDB": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::dynamodb:putItem",
+            "Parameters": {
+              "TableName": "${PrescriptionsTable}",
+              "Item": {
+                "user_id": { "S.$": "$.user_id" },
+                "prescription_id": { "S.$": "$.prescription_id" },
+                "drug_name": { "S.$": "$.drug_name" },
+                "dosage": { "S.$": "$.dosage" },
+                "interval_hours": { "N.$": "States.Format('{}', $.interval_hours)" },
+                "ai_safety_label": { "S.$": "$.ai_safety_label" },
+                "status": { "S.$": "$.status" },
+                "validation_check": { "S.$": "$.validation_check" }
+              }
+            },
+            "End": true
+          }
+        }
+      },
+      "End": true
+    },
+
+    "RejectInvalidDoc": {
+      "Type": "Fail",
+      "Cause": "Document rejected by Validation Lambda",
+      "Error": "InvalidDocument"
+    },
+    
+    "ErrorNotification": {
+      "Type": "Fail",
+      "Cause": "System Crash",
+      "Error": "SystemError"
+    }
+  }
+}
