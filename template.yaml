@@ -25,6 +25,18 @@ Resources:
           KeyType: RANGE
       BillingMode: PAY_PER_REQUEST
 
+  # --- Users Table (New) ---
+  UsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+      BillingMode: PAY_PER_REQUEST
+
   # --- 1. The Extractor/Cleaner (UPDATED) ---
   CleanerFunction:
     Type: AWS::Serverless::Function
@@ -69,6 +81,47 @@ Resources:
               Action: bedrock:InvokeModel
               Resource: "*"
 
+  # --- 4. The Bot Handler (New) ---
+  BotHandlerFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/bot_handler/
+      Handler: app.lambda_handler
+      Runtime: python3.9
+      Timeout: 30
+      Environment:
+        Variables:
+          TELEGRAM_TOKEN: "YOUR_TELEGRAM_BOT_TOKEN_HERE"
+          BUCKET_NAME: !Ref PrescriptionBucket
+          USERS_TABLE_NAME: !Ref UsersTable
+      Events:
+        TelegramWebhook:
+          Type: Api
+          Properties:
+            Path: /webhook
+            Method: post
+      Policies:
+        - S3WritePolicy:
+            BucketName: !Ref PrescriptionBucket
+        - DynamoDBCrudPolicy:
+            TableName: !Ref UsersTable
+
+  # --- 5. The Notifier (New) ---
+  NotifierFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: functions/notifier/
+      Handler: app.lambda_handler
+      Runtime: python3.9
+      Timeout: 30
+      Environment:
+        Variables:
+          TELEGRAM_TOKEN: "8596571653:AAELXn5CGq8vPtaPAKXRtYY2xR6gfMi_rPo"
+          USERS_TABLE_NAME: !Ref UsersTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref UsersTable
+
   # --- Log Group for State Machine ---
   StateMachineLogGroup:
     Type: AWS::Logs::LogGroup
@@ -85,9 +138,10 @@ Resources:
         CleanerFunctionArn: !GetAtt CleanerFunction.Arn
         ValidationFunctionArn: !GetAtt ValidationFunction.Arn
         AIAnalysisFunctionArn: !GetAtt AIAnalysisFunction.Arn
+        NotifierFunctionArn: !GetAtt NotifierFunction.Arn
       
-      # Added Logging Configuration
-      LoggingConfiguration:
+      # Correct Placement for Logging
+      Logging:
         Destinations:
           - CloudWatchLogsLogGroup:
               LogGroupArn: !GetAtt StateMachineLogGroup.Arn
@@ -104,6 +158,8 @@ Resources:
             FunctionName: !Ref ValidationFunction
         - LambdaInvokePolicy:
             FunctionName: !Ref AIAnalysisFunction
+        - LambdaInvokePolicy:
+            FunctionName: !Ref NotifierFunction
 
       Events:
         ImageUpload:
@@ -118,3 +174,11 @@ Resources:
                 bucket:
                   name:
                     - !Ref PrescriptionBucket
+
+Outputs:
+  BotWebhookUrl:
+    Description: "Register this URL with Telegram: curl https://api.telegram.org/bot<TOKEN>/setWebhook?url=<URL>"
+    Value: !Sub "https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/webhook"
+  PrescriptionBucketName:
+    Description: "S3 Bucket for uploads"
+    Value: !Ref PrescriptionBucket

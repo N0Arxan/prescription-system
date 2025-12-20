@@ -41,6 +41,17 @@ def lambda_handler(event, context):
         if not clean_lines:
              return {"prescriptions": []}
 
+        # 1. Extract User ID from S3 Key (uploads/12345/image.jpg)
+        s3_key = event.get('s3_key', '')
+        user_id = "unknown_user"
+        try:
+            # Split "uploads/12345/image.jpg" -> ["uploads", "12345", "image.jpg"]
+            parts = s3_key.split('/')
+            if len(parts) >= 2:
+                user_id = parts[1]
+        except Exception:
+            logger.warning(f"Could not parse user_id from key: {s3_key}")
+
         raw_text = "\n".join([line['line_text'] for line in clean_lines])
         
         # --- UPDATED PROMPT FOR MULTIPLE DRUGS ---
@@ -73,7 +84,7 @@ def lambda_handler(event, context):
         processed_drugs = []
         for drug in parsed_list:
             processed_drugs.append({
-                "user_id": "test_user", 
+                "user_id": user_id, 
                 # Create a unique ID for each drug entry
                 "prescription_id": f"{drug.get('drug_name', 'Rx')}_{str(uuid.uuid4())[:4]}",
                 "drug_name": drug.get("drug_name", "Unknown"),

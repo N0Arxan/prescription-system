@@ -74,6 +74,16 @@
           }
         }
       },
+      "Next": "NotifyUser",
+      "ResultPath": null
+    },
+
+    "NotifyUser": {
+      "Type": "Task",
+      "Resource": "${NotifierFunctionArn}",
+      "Parameters": {
+        "prescriptions.$": "$.analysis_result.prescriptions"
+      },
       "End": true
     },
 
