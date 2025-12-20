@@ -116,7 +116,7 @@ Resources:
       Timeout: 30
       Environment:
         Variables:
-          TELEGRAM_TOKEN: "8596571653:AAELXn5CGq8vPtaPAKXRtYY2xR6gfMi_rPo"
+          TELEGRAM_TOKEN: "YOUR_TELEGRAM_BOT_TOKEN_HERE"
           USERS_TABLE_NAME: !Ref UsersTable
       Policies:
         - DynamoDBReadPolicy:
